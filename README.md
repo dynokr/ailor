@@ -16,7 +16,7 @@
 최초 실행 시 자동으로 ① `server/.venv` + `requirements.txt` ② `playwright install chromium`(검증용 헤드리스 브라우저) ③ `app/` npm 설치 → `server/.venv/.deps-ready` 표식 생성(이후 스킵).
 요구사항: **Python 3.10+ · Node 18+**.
 
-- 데모: <http://localhost:5173> — 대시보드 / 폼·입력 / 갤러리·장바구니 3페이지
+- 데모: 위 명령으로 **내 PC에서 띄운 뒤** 브라우저에서 `http://localhost:5173` 열기 — 대시보드 / 폼·입력 / 갤러리·장바구니 3페이지 (공개 주소가 아니라 각자 로컬에서만 열린다)
 - 우하단 **💬 버튼** → 코멘트 모드 ON → 화면 클릭=핀, 드래그=영역, 빨간펜=그림, "일괄 개선 요청"=QA 배치
 
 ---
