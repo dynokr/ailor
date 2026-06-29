@@ -1,0 +1,10 @@
+/* Gallery lane styles — Ailor 코멘트 개선분. styles.css 건드리지 말 것. */
+
+/* Fly-to-cart clone: rendered at body level, position:fixed, no pointer events */
+.fly-clone {
+  pointer-events: none !important;
+  will-change: transform, opacity;
+  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,0.18));
+  border-radius: var(--radius, 8px);
+  overflow: hidden;
+}

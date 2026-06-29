@@ -1,0 +1,18 @@
+# 의존성 / 빌드 산출물
+node_modules/
+dist/
+.venv/
+
+# 런타임 상태 (작업 DB는 머신 로컬에만)
+server/ailor.db
+server/__pycache__/
+server/.deps-ready
+# 검증 산출물(스크린샷·콘택트시트) — 런마다 생성
+server/verify-artifacts/
+
+# 옛 데스크톱 프로토타입의 화면 녹화 세션(273MB·개인정보) — 코드는 보존, 녹화만 제외
+archive/perception-prototype/sessions/
+
+# 로컬 전용 에디터/도구 설정
+.claude/settings.local.json
+.DS_Store

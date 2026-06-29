@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+pydantic>=2.6
+# 배치 브라우저 Verifier / self-check 재캡처 (server/verifier.py) — 설치 후 `playwright install chromium` 필요
+playwright>=1.40
+# VLM 콘택트시트 합성 (server/vlm_judge.py)
+pillow>=10
