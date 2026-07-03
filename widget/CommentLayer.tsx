@@ -21,7 +21,10 @@ function patchHistoryOnce() {
     const orig = history[k]
     history[k] = function (this: History, ...args: Parameters<History['pushState']>) {
       const ret = orig.apply(this, args)
-      window.dispatchEvent(new Event('ailor:locationchange'))
+      // 비동기로 디스패치 — 호스트 앱/라이브러리가 렌더·insertion effect 중에 replaceState를
+      // 호출하는 경우가 있어, 동기 디스패치→setPath(setState)가 React 19의
+      // "useInsertionEffect must not schedule updates" 에러를 유발했다.
+      setTimeout(() => window.dispatchEvent(new Event('ailor:locationchange')), 0)
       return ret
     } as History[typeof k]
   }
@@ -742,6 +745,9 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
   const [strokes, setStrokes] = useState<DrawStroke[]>([])       // 확정된 빨간펜 획
   const [drawTip, setDrawTip] = useState<null | 'undo' | 'clear' | 'close' | 'draw' | 'pass' | 'closeWin'>(null)  // 헤더 아이콘 호버 툴팁(1초)
   const suppressClick = useRef(false)
+  // 핀 드래그 이동 — 드는 중엔 커서를 따라가고, 놓으면 그 지점의 콘텐츠 요소로 재앵커(PATCH).
+  const pinDrag = useRef<{ id: number; startX: number; startY: number; moved: boolean } | null>(null)
+  const [pinDragPos, setPinDragPos] = useState<{ id: number; x: number; y: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const curStroke = useRef<DrawPt[] | null>(null)                // 그리는 중인 획
   const drawDirty = useRef(false)                                // 저장 안 된 그림 변경 여부(닫기 전 확인용)
@@ -999,9 +1005,12 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
     }
   }, [active, pathname])
 
-  // 핀 위치 재계산 (scroll/resize/DOM 변화: 모달 열고닫기 등). setTimeout 디바운스(백그라운드 탭 안전).
+  // 핀 위치 재계산 (scroll/resize/DOM 변화: 모달 열고닫기 등).
+  // rAF 스로틀(프레임당 1회, 리딩) — 트레일링 디바운스는 연속 스크롤 중 핀이 뷰포트에
+  // 얼어붙어 '콘텐츠에 안 붙는' 것처럼 보였다(transform 으로 콘텐츠를 움직이는 사이트에서 특히).
+  // 백그라운드 탭에선 rAF 가 멈추지만 어차피 안 보이므로 안전 — 복귀 시 visibilitychange 로 1회 재계산.
   useEffect(() => {
-    let t = 0
+    let raf = 0
     const compute = () => {
       const next: Record<number, Pos> = {}
       for (const c of roots) {
@@ -1011,15 +1020,18 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
       setPos(next)
     }
     compute()
-    const recompute = () => { clearTimeout(t); t = window.setTimeout(compute, 30) }
+    const recompute = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute() }) }
+    const onVisible = () => { if (!document.hidden) compute() }
     window.addEventListener('scroll', recompute, true)
     window.addEventListener('resize', recompute)
+    document.addEventListener('visibilitychange', onVisible)
     const mo = new MutationObserver(recompute)
     mo.observe(document.body, { childList: true, subtree: true, attributes: true })
     return () => {
-      clearTimeout(t)
+      if (raf) cancelAnimationFrame(raf)
       window.removeEventListener('scroll', recompute, true)
       window.removeEventListener('resize', recompute)
+      document.removeEventListener('visibilitychange', onVisible)
       mo.disconnect()
     }
   }, [comments]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1051,6 +1063,49 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
       setReplyText('')
       load()
     } catch { /* ignore */ }
+  }
+
+  // ── 핀 드래그 이동 — pointerdown 후 5px 이상 움직이면 드래그로 판정(그 전엔 평소 클릭=열기).
+  // 놓은 지점의 콘텐츠 요소(위젯 UI 제외)로 captureAnchor 재실행 → PATCH(새 selector/rel/source/before).
+  // 검증(self-check) 베이스라인도 새 요소 기준으로 갱신되므로 stale 판정이 안 남는다.
+  const onPinPointerDown = (c: DevComment) => (e: React.PointerEvent) => {
+    if (e.button !== 0 || drawMode) return
+    pinDrag.current = { id: c.id, startX: e.clientX, startY: e.clientY, moved: false }
+    const onMove = (ev: PointerEvent) => {
+      const d = pinDrag.current
+      if (!d) return
+      if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) < 5) return
+      d.moved = true
+      ev.preventDefault()
+      setPinDragPos({ id: d.id, x: ev.clientX, y: ev.clientY })
+    }
+    const onUp = (ev: PointerEvent) => {
+      document.removeEventListener('pointermove', onMove, true)
+      document.removeEventListener('pointerup', onUp, true)
+      const d = pinDrag.current
+      pinDrag.current = null
+      if (!d || !d.moved) return // 이동 없음 → click 핸들러가 평소처럼 열기 처리
+      suppressClick.current = true // 드롭 직후 발생하는 click이 새 코멘트/열기로 새지 않게
+      setPinDragPos(null)
+      const el = (document.elementsFromPoint(ev.clientX, ev.clientY)
+        .find((x) => !x.closest(WIDGET_SEL) && x !== document.documentElement && x !== document.body)) as Element | undefined
+      if (!el) return
+      const anchor = captureAnchor(el, ev.clientX, ev.clientY, pathname)
+      api.patchComment(d.id, {
+        route: pathname, anchor_selector: anchor.anchor_selector, anchor_id: anchor.anchor_id,
+        component_hint: anchor.component_hint, ancestor_hints: anchor.ancestor_hints,
+        anchor_label: anchor.anchor_label, anchor_tag: anchor.anchor_tag,
+        rel_x: anchor.rel_x, rel_y: anchor.rel_y, vp_x: anchor.vp_x, vp_y: anchor.vp_y,
+        element_rect: anchor.element_rect,
+        source: anchor.source, before: anchor.before, // 새 요소 기준 baseline(검증 stale 방지)
+      }).then((u) => {
+        if (!mountedRef.current) return
+        setComments((prev) => prev.map((x) => (x.id === u.id ? u : x)))
+        showToast('✓ 코멘트를 옮겼습니다')
+      }).catch(() => showToast('⚠ 이동 실패 — 다시 시도해 주세요'))
+    }
+    document.addEventListener('pointermove', onMove, true)
+    document.addEventListener('pointerup', onUp, true)
   }
 
   const remove = async (id: number) => {
@@ -1363,13 +1418,14 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
             )
           })}
           {screenRoots.map((c) => {
-            const p = pos[c.id]
+            const dragging = pinDragPos?.id === c.id
+            const p = dragging ? { x: pinDragPos!.x, y: pinDragPos!.y, found: true } : pos[c.id]
             if (!p || !p.found) return null
-            const showCard = hoverPin === c.id && openId !== c.id
+            const showCard = hoverPin === c.id && openId !== c.id && !dragging
             return (
               <div
                 key={c.id}
-                className={'cmt-pin-wrap' + (showCard ? ' is-hovering' : '')}
+                className={'cmt-pin-wrap' + (showCard ? ' is-hovering' : '') + (dragging ? ' is-dragging' : '')}
                 style={{ left: p.x, top: p.y }}
                 onMouseEnter={() => setHoverPin(c.id)}
                 onMouseLeave={() => setHoverPin((h) => (h === c.id ? null : h))}
@@ -1380,7 +1436,11 @@ export default function CommentLayer({ apiBase = 'http://127.0.0.1:8400', projec
                   className={'cmt-pin'
                     + (openId === c.id ? ' is-open' : '')
                     + (hoverId === c.id ? ' is-emphasized' : '')}
-                  onClick={() => setOpenId(openId === c.id ? null : c.id)}
+                  onPointerDown={onPinPointerDown(c)}
+                  onClick={() => {
+                    if (suppressClick.current) { suppressClick.current = false; return } // 드래그 직후 열림 방지
+                    setOpenId(openId === c.id ? null : c.id)
+                  }}
                   aria-label={c.body}
                 >
                   <span className="cmt-pin__avatar">

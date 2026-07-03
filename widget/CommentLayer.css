@@ -707,3 +707,12 @@ html.cmt-mode .cmt-draw-canvas.is-drawing {
 .cmt-qa-answer-cancel:hover { color: #6b6b6b; }
 .cmt-qa-answer-send { font-size: 11px; font-weight: var(--fw-semibold, 600); color: #fff; background: #3b6fe0; border: 0; border-radius: 6px; padding: 6px 16px; cursor: pointer; }
 .cmt-qa-answer-send:hover { filter: brightness(1.08); }
+
+/* ── 핀 드래그 이동 — cmt-mode의 !important 커서(말풍선/패스스루)보다 우선해야 함 ── */
+.cmt-pin { touch-action: none; }
+html.cmt-mode .cmt-pin, .cmt-pin { cursor: grab !important; }
+html.cmt-mode .cmt-pin:active, .cmt-pin:active { cursor: grabbing !important; }
+.cmt-pin-wrap.is-dragging { z-index: 5; }
+html.cmt-mode .cmt-pin-wrap.is-dragging .cmt-pin,
+.cmt-pin-wrap.is-dragging .cmt-pin { cursor: grabbing !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+.cmt-pin-wrap.is-dragging .cmt-pin__reveal { display: none; }

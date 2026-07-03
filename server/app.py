@@ -971,6 +971,9 @@ class CommentPatch(BaseModel):
     anchor_tag: str | None = None
     rel_x: float | None = None
     rel_y: float | None = None
+    vp_x: float | None = None       # 재앵커(핀 드래그 이동) 시 문서 기준 좌표 갱신
+    vp_y: float | None = None
+    element_rect: dict | None = None  # 재앵커 시 새 앵커 요소의 rect 갱신
     route: str | None = None
     drawing: dict | None = None
     source: dict | None = None      # 재앵커 시 새 요소 기준으로 갱신
@@ -1061,6 +1064,12 @@ def patch_comment(cid: int, body: CommentPatch) -> dict:
             c.rel_x = body.rel_x
         if body.rel_y is not None:
             c.rel_y = body.rel_y
+        if body.vp_x is not None:
+            c.vp_x = body.vp_x
+        if body.vp_y is not None:
+            c.vp_y = body.vp_y
+        if body.element_rect is not None:
+            c.element_rect = body.element_rect
         if body.drawing is not None:
             d = body.drawing or None  # 빈 dict면 null로(지우기)
             if d is not None and len(_json.dumps(d)) > 1_000_000:
