@@ -971,6 +971,9 @@ class CommentPatch(BaseModel):
     anchor_tag: str | None = None
     rel_x: float | None = None
     rel_y: float | None = None
+    vp_x: float | None = None       # 재앵커(핀 드래그 이동) 시 문서 기준 좌표 갱신
+    vp_y: float | None = None
+    element_rect: dict | None = None  # 재앵커 시 새 앵커 요소의 rect 갱신
     route: str | None = None
     drawing: dict | None = None
     source: dict | None = None      # 재앵커 시 새 요소 기준으로 갱신
@@ -1061,6 +1064,12 @@ def patch_comment(cid: int, body: CommentPatch) -> dict:
             c.rel_x = body.rel_x
         if body.rel_y is not None:
             c.rel_y = body.rel_y
+        if body.vp_x is not None:
+            c.vp_x = body.vp_x
+        if body.vp_y is not None:
+            c.vp_y = body.vp_y
+        if body.element_rect is not None:
+            c.element_rect = body.element_rect
         if body.drawing is not None:
             d = body.drawing or None  # 빈 dict면 null로(지우기)
             if d is not None and len(_json.dumps(d)) > 1_000_000:
@@ -1803,6 +1812,16 @@ def resolve_comment(cid: int) -> dict:
             raise HTTPException(404, "not found")
         c.status, c.resolved = "verified", True
         s.flush()
+        # 배치 완료 재평가 — 이 통과로 배치의 모든 루트 코멘트가 verified면 done 처리.
+        # (verify 엔드포인트와 동일 규칙. 없으면 상세창 ✓로 전부 통과시켜도 배치가 'requested'로
+        #  남아, 다음 코멘트가 새 배치(#N+1)로 넘어가지 않는 버그가 난다.)
+        if c.batch_id is not None:
+            b = s.get(QABatch, c.batch_id)
+            if b:
+                rows = _bcomments(s, c.batch_id)
+                if rows and all(x.status == "verified" for x in rows):
+                    b.status = "done"
+                s.flush()
         return _cdto(c)
 
 
